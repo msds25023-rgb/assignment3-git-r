@@ -1,0 +1,12 @@
+# test_files.R
+setwd("C:/Users/DELL/Desktop/assignment3.R")
+files_needed <- c("film.csv", "customer.csv", "payment.csv", "staff.csv", 
+                  "rental.csv", "store.csv", "language.csv", "inventory.csv", "category.csv")
+
+for (file in files_needed) {
+  if (file.exists(file)) {
+    cat("✓", file, "exists\n")
+  } else {
+    cat("✗", file, "MISSING!\n")
+  }
+}

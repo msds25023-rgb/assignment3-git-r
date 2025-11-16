@@ -1,0 +1,118 @@
+# Assignment 3: Git & R
+# Asmara Tanveer - MSDS25023
+# CS 591 Tools & Techniques for Data Science
+# Updated and corrected version
+
+# --- Setup ----------------------------------------------------
+# Set your data folder here (change as needed) instead of system-wide setwd()
+data_dir <- "C:/Users/DELL/Desktop/sakila_csv"  # <- change this to your CSV folder
+if (!dir.exists(data_dir)) stop("Set data_dir to the folder containing your CSV files.")
+
+# Install / load packages (safe pattern)
+if (!requireNamespace("data.table", quietly = TRUE)) install.packages("data.table")
+if (!requireNamespace("ggplot2", quietly = TRUE)) install.packages("ggplot2")
+library(data.table)
+library(ggplot2)
+
+# Helper to load CSV with a friendly error
+safe_fread <- function(fname) {
+  path <- file.path(data_dir, fname)
+  if (!file.exists(path)) stop(paste("File not found:", path))
+  fread(path)
+}
+
+# --- Load data (adjust filenames if different) ----------------
+films     <- safe_fread("film.csv")
+customers <- safe_fread("customer.csv")
+payments  <- safe_fread("payment.csv")
+staff     <- safe_fread("staff.csv")
+rental    <- safe_fread("rental.csv")     # rental (singular in sakila)
+store     <- safe_fread("store.csv")
+language  <- safe_fread("language.csv")
+inventory <- safe_fread("inventory.csv")
+# categories not strictly needed for current questions but OK to load
+category  <- safe_fread("category.csv")
+
+# Quick diagnostics
+cat("Loaded rows: films=", nrow(films), " customers=", nrow(customers),
+    " payments=", nrow(payments), " rentals=", nrow(rental), "\n")
+
+# Ensure key columns exist (basic check)
+required_cols <- list(
+  films = c("film_id","title","rating","rental_duration","rental_rate","language_id"),
+  inventory = c("inventory_id","film_id"),
+  rental = c("rental_id","inventory_id"),
+  payments = c("payment_id","amount","payment_date","staff_id"),
+  staff = c("staff_id","first_name","last_name"),
+  customers = c("customer_id","first_name","last_name","store_id"),
+  store = c("store_id","manager_staff_id"),
+  language = c("language_id","name")
+)
+# (skip explicit enforcement here — assume standard sakila CSVs)
+
+# Convert to data.table explicitly (fread already returns data.table)
+setDT(films); setDT(customers); setDT(payments); setDT(staff); setDT(rental)
+setDT(store); setDT(language); setDT(inventory); setDT(category)
+
+# ----------------- Q1: PG films with rental duration > 5 --------------------
+q1 <- films[rating == "PG" & rental_duration > 5,
+            .(film_id, title, rating, rental_duration)]
+cat("Q1: Found", nrow(q1), "films with rating PG and rental_duration > 5\n")
+print(q1)
+
+# ----------------- Q2: Average rental rate by rating -----------------------
+q2 <- films[, .(average_rental_rate = round(mean(rental_rate, na.rm = TRUE), 2)),
+            by = rating][order(-average_rental_rate)]
+cat("Q2: Average rental rate by rating\n"); print(q2)
+
+# ----------------- Q3: Count films per language (show language name) -------
+# join films -> language to get language name
+q3 <- merge(films[, .(film_id, title, language_id)], language,
+            by = "language_id", all.x = TRUE)
+q3_summary <- q3[, .(film_count = .N), by = .(language_id, language = name)][order(-film_count)]
+cat("Q3: Film counts by language\n"); print(q3_summary)
+
+# ----------------- Q4: Customers' names and the store they belong to ------
+# join customers -> store (to show store id and manager staff id)
+q4 <- merge(customers[, .(customer_id, first_name, last_name, store_id)],
+            store[, .(store_id, manager_staff_id)], by = "store_id", all.x = TRUE)
+# Optionally add manager name by joining staff
+q4 <- merge(q4, staff[, .(staff_id = staff_id, manager_first = first_name, manager_last = last_name)],
+            by.x = "manager_staff_id", by.y = "staff_id", all.x = TRUE)
+q4[, store_info := paste0("Store ", store_id, " (Manager: ", manager_first, " ", manager_last, ")")]
+cat("Q4: Sample customers and their store\n"); print(head(q4[, .(customer_id, first_name, last_name, store_info)], 8))
+
+# ----------------- Q5: Payment amount, date, and staff who processed it ---
+# Merge payments with staff on staff_id (left join to keep all payments)
+q5 <- merge(payments[, .(payment_id, amount, payment_date, staff_id)],
+            staff[, .(staff_id, first_name, last_name)],
+            by = "staff_id", all.x = TRUE)
+q5[, staff_name := paste(first_name, last_name)]
+cat("Q5: Sample payment records with staff\n"); print(head(q5[, .(payment_id, amount, payment_date, staff_name)], 8))
+
+# ----------------- Q6: Films that are not rented ---------------------------
+# Approach:
+# 1) inventory links film_id -> inventory_id
+# 2) rental links inventory_id -> rented occurrences
+# find all film_ids present in inventory that have rentals; anti-join to films
+rented_inventory <- unique(rental$inventory_id)
+rented_films_ids <- unique(inventory[inventory_id %in% rented_inventory, film_id])
+not_rented <- films[!film_id %in% rented_films_ids, .(film_id, title)]
+cat("Q6: Films never rented (count):", nrow(not_rented), "\n")
+print(head(not_rented, 10))
+
+# ----------------- Q7: Plot - number of films by rating --------------------
+film_ratings <- films[, .(count = .N), by = rating][order(rating)]
+p <- ggplot(film_ratings, aes(x = rating, y = count, fill = rating)) +
+  geom_col() +
+  labs(title = "Number of Films by Rating", x = "Rating", y = "Number of Films") +
+  theme_minimal()
+print(p)
+
+# Save plot to file so you can submit it
+out_plot <- file.path(data_dir, "films_by_rating.png")
+ggsave(out_plot, p, width = 7, height = 4)
+cat("Plot saved to:", out_plot, "\n")
+
+# ----------------- Q8: Git usage advice -----------------------------------
+cat("Q8: Use Git. See comments in the assignment instructions for details.\n")
